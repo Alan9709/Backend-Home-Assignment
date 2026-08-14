@@ -1,0 +1,190 @@
+### Meeting webhook scenarios
+### Requires the app on localhost:8080. REST Client: click Send Request above each call.
+
+@baseUrl = http://localhost:8080
+@meetingId = 11111111-1111-1111-1111-111111111111
+@sessionId = 22222222-2222-2222-2222-222222222222
+@sessionB = 33333333-3333-3333-3333-333333333333
+@organizerId = 70c5d391-5bca-4cf3-9907-bec205798adb
+
+### Happy path — start
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.started",
+  "meeting": {
+    "id": "{{meetingId}}",
+    "sessionId": "{{sessionId}}",
+    "title": "Edge-case lab",
+    "roomName": "lab",
+    "status": "LIVE",
+    "createdAt": "2024-12-13T06:57:09.736Z",
+    "startedAt": "2024-12-13T06:57:09.736Z",
+    "organizedBy": { "id": "{{organizerId}}", "name": "Alice Johnson" }
+  }
+}
+
+### Duplicate start (idempotent)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.started",
+  "meeting": {
+    "id": "{{meetingId}}",
+    "sessionId": "{{sessionId}}",
+    "title": "Edge-case lab",
+    "roomName": "lab",
+    "status": "LIVE",
+    "createdAt": "2024-12-13T06:57:09.736Z",
+    "startedAt": "2024-12-13T06:57:09.736Z",
+    "organizedBy": { "id": "{{organizerId}}", "name": "Alice Johnson" }
+  }
+}
+
+### Transcript — numeric seconds (sample JSON form)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.transcript",
+  "meeting": { "id": "{{meetingId}}", "sessionId": "{{sessionId}}" },
+  "data": {
+    "transcriptId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+    "sequenceNumber": 2,
+    "speaker": { "id": "{{organizerId}}", "name": "Alice Johnson" },
+    "content": "Numeric offset chunk.",
+    "startOffset": 34,
+    "endOffset": 41,
+    "language": "en"
+  }
+}
+
+### Transcript — out of order (sequence 1 after 2)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.transcript",
+  "meeting": { "id": "{{meetingId}}", "sessionId": "{{sessionId}}" },
+  "data": {
+    "transcriptId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2",
+    "sequenceNumber": 1,
+    "speaker": { "id": "{{organizerId}}", "name": "Alice Johnson" },
+    "content": "Clock offset chunk.",
+    "startOffset": "00:00:02.100",
+    "endOffset": "00:00:05.200",
+    "language": "en"
+  }
+}
+
+### Duplicate transcriptId (same as numeric chunk)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.transcript",
+  "meeting": { "id": "{{meetingId}}", "sessionId": "{{sessionId}}" },
+  "data": {
+    "transcriptId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+    "sequenceNumber": 2,
+    "speaker": { "id": "{{organizerId}}", "name": "Alice Johnson" },
+    "content": "Should be ignored.",
+    "startOffset": 34,
+    "endOffset": 41,
+    "language": "en"
+  }
+}
+
+### Second LIVE session on the same meeting
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.started",
+  "meeting": {
+    "id": "{{meetingId}}",
+    "sessionId": "{{sessionB}}",
+    "title": "Edge-case lab",
+    "roomName": "lab",
+    "createdAt": "2024-12-13T07:00:00.000Z",
+    "startedAt": "2024-12-13T07:00:00.000Z",
+    "organizedBy": { "id": "{{organizerId}}", "name": "Alice Johnson" }
+  }
+}
+
+### End first session (payload status LIVE is ignored)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.ended",
+  "meeting": {
+    "id": "{{meetingId}}",
+    "sessionId": "{{sessionId}}",
+    "title": "Edge-case lab",
+    "status": "LIVE",
+    "createdAt": "2024-12-13T06:57:09.736Z",
+    "startedAt": "2024-12-13T06:57:09.736Z",
+    "endedAt": "2024-12-13T07:04:37.052Z",
+    "organizedBy": { "id": "{{organizerId}}", "name": "Alice Johnson" }
+  },
+  "reason": "HOST_ENDED_MEETING"
+}
+
+### Late transcript after end (accepted)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.transcript",
+  "meeting": { "id": "{{meetingId}}", "sessionId": "{{sessionId}}" },
+  "data": {
+    "transcriptId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa3",
+    "sequenceNumber": 3,
+    "speaker": { "id": "{{organizerId}}", "name": "Alice Johnson" },
+    "content": "Said after hang-up.",
+    "startOffset": "00:00:12.000",
+    "endOffset": "00:00:13.000",
+    "language": "en"
+  }
+}
+
+### Started after ended (must stay ENDED)
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.started",
+  "meeting": {
+    "id": "{{meetingId}}",
+    "sessionId": "{{sessionId}}",
+    "title": "Edge-case lab",
+    "roomName": "lab",
+    "createdAt": "2024-12-13T06:57:09.736Z",
+    "startedAt": "2024-12-13T06:57:09.736Z",
+    "organizedBy": { "id": "{{organizerId}}", "name": "Alice Johnson" }
+  }
+}
+
+### Unknown event → 400
+POST {{baseUrl}}/api/webhooks
+Content-Type: application/json
+
+{
+  "event": "meeting.paused",
+  "meeting": { "id": "{{meetingId}}", "sessionId": "{{sessionId}}" }
+}
+
+### Meeting summary
+GET {{baseUrl}}/api/meetings/{{meetingId}}
+
+### Ordered transcript (expect sequence 1, 2, 3 and status ENDED)
+GET {{baseUrl}}/api/meetings/{{meetingId}}/sessions/{{sessionId}}/transcript
+
+### Session B is still LIVE and empty
+GET {{baseUrl}}/api/meetings/{{meetingId}}/sessions/{{sessionB}}/transcript
+
+### 404 — unknown meeting
+GET {{baseUrl}}/api/meetings/00000000-0000-0000-0000-000000000000
